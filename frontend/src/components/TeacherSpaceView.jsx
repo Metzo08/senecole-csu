@@ -16,6 +16,7 @@ export default function TeacherSpaceView({
   isOnline,
   queueOfflineOp,
   onRefresh,
+  lockedTeacherId,
   notify,
 }) {
   const teachers = bootstrap?.teachers || [];
@@ -23,7 +24,10 @@ export default function TeacherSpaceView({
   const students = bootstrap?.students || [];
   const timetable = bootstrap?.timetableSlots || [];
 
-  const [teacherId, setTeacherId] = useState(teachers[5]?.id || teachers[0]?.id || '');
+  const [teacherId, setTeacherId] = useState(lockedTeacherId || teachers[5]?.id || teachers[0]?.id || '');
+  useEffect(() => {
+    if (lockedTeacherId) setTeacherId(lockedTeacherId);
+  }, [lockedTeacherId]);
   const teacher = teachers.find((t) => t.id === teacherId) || teachers[0] || null;
 
   const teacherSlots = useMemo(
@@ -210,18 +214,20 @@ export default function TeacherSpaceView({
             </h2>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <select
-              className="select"
-              style={{ width: 'auto', minWidth: 240 }}
-              value={teacher?.id || ''}
-              onChange={(e) => setTeacherId(e.target.value)}
-            >
-              {teachers.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.fullName} ({t.subject})
-                </option>
-              ))}
-            </select>
+            {!lockedTeacherId && (
+              <select
+                className="select"
+                style={{ width: 'auto', minWidth: 240 }}
+                value={teacher?.id || ''}
+                onChange={(e) => setTeacherId(e.target.value)}
+              >
+                {teachers.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.fullName} ({t.subject})
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               className="select"
               style={{ width: 'auto', minWidth: 160 }}

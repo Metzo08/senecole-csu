@@ -23,14 +23,38 @@ import {
   WifiOff,
   CloudUpload,
   Award,
+  KeyRound,
+  LogOut,
+  Menu,
+  X,
 } from 'lucide-react';
+import LoginPortal from './components/LoginPortal';
 import StudentProfileView from './components/StudentProfileView';
 import TeacherSpaceView from './components/TeacherSpaceView';
 import AdminSchoolView from './components/AdminSchoolView';
+import AccessCredentialsView from './components/AccessCredentialsView';
 
 const CACHE_BOOTSTRAP_KEY = 'senecole_v2_bootstrap';
 const CACHE_VILLE_KEY = 'senecole_v2_ville';
 const OFFLINE_QUEUE_KEY = 'senecole_v2_offline_queue';
+const AUTH_TOKEN_KEY = 'senecole_auth_token';
+const AUTH_USER_KEY = 'senecole_auth_user';
+
+const ROLE_TITLES = {
+  SUPER_ADMIN: 'Super Admin · Ville de Dakar',
+  SCHOOL_ADMIN: 'Direction Établissement',
+  TEACHER: 'Enseignant / Professeur',
+  STUDENT: 'Élève (Mode Lecteur)',
+  PARENT: 'Parent d’élève',
+};
+
+function defaultTabForRole(role) {
+  if (role === 'TEACHER') return 'teacher';
+  if (role === 'STUDENT') return 'profile';
+  if (role === 'PARENT') return 'parent';
+  if (role === 'SCHOOL_ADMIN') return 'admin';
+  return 'ville';
+}
 
 const API_BASE =
   typeof window !== 'undefined' && window.location.pathname.startsWith('/senecole')
@@ -38,7 +62,16 @@ const API_BASE =
     : '/api';
 
 export default function App() {
-  const [tab, setTab] = useState('dual-qr');
+  const [token, setToken] = useState(() => localStorage.getItem(AUTH_TOKEN_KEY) || '');
+  const [user, setUser] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(AUTH_USER_KEY) || 'null');
+    } catch {
+      return null;
+    }
+  });
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [tab, setTab] = useState(() => defaultTabForRole(user?.role));
   const [bootstrap, setBootstrap] = useState(null);
   const [villeData, setVilleData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -103,15 +136,23 @@ export default function App() {
   }, []);
 
   const loadAll = useCallback(async () => {
+    if (!token) return;
     setLoading(true);
     try {
+      const headers = { Authorization: `Bearer ${token}` };
       const [bRes, vRes] = await Promise.all([
-        fetch(`${API_BASE}/bootstrap`),
-        fetch(`${API_BASE}/ville-dakar/dashboard`),
+        fetch(`${API_BASE}/bootstrap`, { headers }),
+        fetch(`${API_BASE}/ville-dakar/dashboard`, { headers }),
       ]);
       if (bRes.ok) {
         const bJson = await bRes.json();
         setBootstrap(bJson);
+        if (bJson.students?.length > 0) {
+          const defaultCode = user?.studentCsuCode || bJson.students[0].csuCode;
+          setCodeInput(defaultCode);
+          setScanCode(defaultCode);
+          setParentCode(defaultCode);
+        }
         try {
           localStorage.setItem(CACHE_BOOTSTRAP_KEY, JSON.stringify(bJson));
         } catch {}
@@ -124,7 +165,6 @@ export default function App() {
         } catch {}
       }
     } catch {
-      // Fallback hors-ligne automatique depuis le cache local
       try {
         const cachedB = localStorage.getItem(CACHE_BOOTSTRAP_KEY);
         const cachedV = localStorage.getItem(CACHE_VILLE_KEY);
@@ -137,7 +177,7 @@ export default function App() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [token, user]);
 
   const syncOfflineQueue = useCallback(async () => {
     if (offlineQueue.length === 0 || syncing) return;
@@ -198,9 +238,28 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!token || !user) return;
     loadAll();
-    loadQrBundle('DKR-ELV-2026-0001');
-  }, [loadAll, loadQrBundle]);
+    loadQrBundle(user.studentCsuCode || 'DKR-ELV-2026-0001');
+  }, [token, user, loadAll, loadQrBundle]);
+
+  const handleLoginSuccess = (newToken, newUser) => {
+    localStorage.setItem(AUTH_TOKEN_KEY, newToken);
+    localStorage.setItem(AUTH_USER_KEY, JSON.stringify(newUser));
+    setToken(newToken);
+    setUser(newUser);
+    setTab(defaultTabForRole(newUser.role));
+    setSidebarOpen(false);
+  };
+
+  const handleLogout = () => {
+    localStorage.removeItem(AUTH_TOKEN_KEY);
+    localStorage.removeItem(AUTH_USER_KEY);
+    setToken('');
+    setUser(null);
+    setBootstrap(null);
+    setSidebarOpen(false);
+  };
 
   const handleScanAttendance = async (eventType) => {
     try {
@@ -345,53 +404,158 @@ export default function App() {
     win.document.close();
   };
 
+  if (!token || !user) {
+    return <LoginPortal apiBase={API_BASE} onLoginSuccess={handleLoginSuccess} />;
+  }
+
   const students = bootstrap?.students || [];
   const schools = bootstrap?.schools || [];
-  const selectedParentStudent = students.find((s) => s.csuCode === parentCode) || students[0];
+  const selectedParentStudent = students.find((s) => s.csuCode === (user.studentCsuCode || parentCode)) || students[0];
   const initials = bundle
     ? `${(bundle.student.firstName || '')[0] || ''}${(bundle.student.lastName || '')[0] || ''}`.toUpperCase()
     : 'EL';
+  const userInitials = (user.fullName || 'SE')
+    .split(' ')
+    .slice(0, 2)
+    .map((w) => w[0] || '')
+    .join('')
+    .toUpperCase();
+
+  const navGroups = [
+    {
+      group: 'Espace Principal',
+      items: [
+        ...(user.role === 'SUPER_ADMIN' ? [{ id: 'ville', label: 'Ville de Dakar', icon: Building2 }] : []),
+        ...(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN'
+          ? [
+              { id: 'admin', label: 'Vie Scolaire & EDT', icon: Users },
+              { id: 'credentials', label: 'Accès & Identifiants', icon: KeyRound },
+              { id: 'attendance', label: 'Pointage portail', icon: Clock },
+            ]
+          : []),
+        ...(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'TEACHER'
+          ? [{ id: 'teacher', label: user.role === 'TEACHER' ? 'Mes Classes & Appel' : 'Espace Professeur', icon: BookOpen }]
+          : []),
+      ],
+    },
+    {
+      group: 'Élève, Parent & CMU-Élèves',
+      items: [
+        ...(user.role !== 'TEACHER' ? [{ id: 'profile', label: user.role === 'STUDENT' ? 'Mon Profil & Bulletin' : 'Profil & Bulletin', icon: Award }] : []),
+        { id: 'dual-qr', label: user.role === 'STUDENT' ? 'Ma Carte Double QR' : 'Carte & Double QR', icon: QrCode },
+        ...(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN' || user.role === 'PARENT'
+          ? [{ id: 'parent', label: 'Parent (Wolof / FR)', icon: Volume2 }]
+          : []),
+      ],
+    },
+  ].filter((g) => g.items.length > 0);
+
+  const activeNavLabel =
+    navGroups.flatMap((g) => g.items).find((i) => i.id === tab)?.label || 'SenÉcole CSU';
 
   return (
     <div className="app-shell">
       <div className="senegal-ribbon" />
-      <header className="topbar">
-        <div className="topbar-inner">
-          <div className="brand">
-            <div className="brand-mark">SE</div>
-            <div>
-              <h1>SenÉcole CSU</h1>
-              <p>Carte CMU-Élèves · Ville de Dakar, UDMSDK &amp; MSDD</p>
+      <div className={`sidebar-backdrop ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} />
+
+      <div className="workspace-layout">
+        {/* MENU LATÉRAL ÉDITORIAL */}
+        <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Menu latéral">
+          <div>
+            <div className="sidebar-brand">
+              <div className="sidebar-brand-row">
+                <div className="sidebar-logo">SE</div>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#fff', lineHeight: 1.2 }}>SenÉcole CSU</div>
+                  <div style={{ fontSize: '0.7rem', color: '#94A3B8', marginTop: 2 }}>Vie Scolaire · CMU-Élèves</div>
+                </div>
+                <button
+                  type="button"
+                  className="mobile-menu-btn"
+                  style={{ background: 'transparent', borderColor: 'rgba(255,255,255,0.2)', color: '#fff', padding: '0.3rem' }}
+                  onClick={() => setSidebarOpen(false)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="sidebar-school-pill">
+                <div style={{ fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user.schoolName}
+                </div>
+                <div style={{ color: '#A7F3D0', fontSize: '0.68rem', fontWeight: 700, marginTop: 2 }}>
+                  {ROLE_TITLES[user.role] || user.role}
+                </div>
+              </div>
             </div>
+
+            <nav className="sidebar-nav">
+              {navGroups.map((grp) => (
+                <div key={grp.group}>
+                  <div className="sidebar-group-label">{grp.group}</div>
+                  {grp.items.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => {
+                          setTab(item.id);
+                          setSidebarOpen(false);
+                        }}
+                        className={`side-item ${tab === item.id ? 'active' : ''}`}
+                      >
+                        <Icon size={16} /> {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ))}
+            </nav>
           </div>
 
-          <nav className="nav-tabs" aria-label="Navigation principale">
-            {[
-              { id: 'dual-qr', label: 'Carte & Double QR', icon: QrCode },
-              { id: 'profile', label: 'Profil & Bulletin', icon: Award },
-              { id: 'teacher', label: 'Espace Prof', icon: BookOpen },
-              { id: 'admin', label: 'Administration', icon: Users },
-              { id: 'attendance', label: 'Pointage portail', icon: Clock },
-              { id: 'parent', label: 'Parent (Wolof/FR)', icon: Volume2 },
-              { id: 'ville', label: 'Ville de Dakar', icon: Building2 },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`nav-btn ${tab === item.id ? 'active' : ''}`}
-                >
-                  <Icon size={15} /> {item.label}
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-      </header>
+          <div className="sidebar-footer">
+            <div className="sidebar-user">
+              <div className="sidebar-avatar">{userInitials}</div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {user.fullName}
+                </div>
+                <div className="mono" style={{ fontSize: '0.69rem', color: '#94A3B8' }}>
+                  {user.username}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="btn"
+              style={{ width: '100%', background: 'rgba(255,255,255,0.08)', color: '#F8FAFC', borderColor: 'rgba(255,255,255,0.12)', fontSize: '0.78rem' }}
+            >
+              <LogOut size={14} /> Changer de compte / Déconnexion
+            </button>
+          </div>
+        </aside>
 
-      <main className="main-wrap">
+        {/* COLONNE PRINCIPALE */}
+        <div className="content-column">
+          <header className="content-topbar">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <button type="button" className="mobile-menu-btn" onClick={() => setSidebarOpen(true)}>
+                <Menu size={16} /> Menu
+              </button>
+              <div>
+                <div style={{ fontSize: '0.96rem', fontWeight: 800, color: 'var(--ink)' }}>{activeNavLabel}</div>
+                <div style={{ fontSize: '0.73rem', color: 'var(--ink-muted)' }}>{user.schoolName}</div>
+              </div>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className={`pill-badge ${isOnline ? 'pill-green' : 'pill-amber'}`}>
+                {isOnline ? 'En ligne · Synchronisé' : 'Mode Hors-Ligne'}
+              </span>
+            </div>
+          </header>
+
+          <main className="main-wrap">
         {(!isOnline || offlineQueue.length > 0) && (
           <div className="offline-banner">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -1025,7 +1189,8 @@ export default function App() {
           <StudentProfileView
             bootstrap={bootstrap}
             apiBase={API_BASE}
-            initialCode={codeInput}
+            initialCode={user.studentCsuCode || codeInput}
+            lockedStudentCode={user.role === 'STUDENT' || user.role === 'PARENT' ? user.studentCsuCode : null}
             notify={notify}
           />
         )}
@@ -1038,6 +1203,7 @@ export default function App() {
             isOnline={isOnline}
             queueOfflineOp={queueOfflineOp}
             onRefresh={loadAll}
+            lockedTeacherId={user.role === 'TEACHER' ? user.teacherId : null}
             notify={notify}
           />
         )}
@@ -1050,6 +1216,7 @@ export default function App() {
             isOnline={isOnline}
             queueOfflineOp={queueOfflineOp}
             onRefresh={loadAll}
+            lockedSchoolId={user.role === 'SCHOOL_ADMIN' ? user.schoolId : null}
             notify={notify}
             onStudentCreated={(newCode) => {
               setCodeInput(newCode);
@@ -1060,16 +1227,29 @@ export default function App() {
           />
         )}
 
+        {/* ==================== ONGLET V2.5 : ACCÈS & IDENTIFIANTS IMPRIMABLES ==================== */}
+        {tab === 'credentials' && (
+          <AccessCredentialsView
+            apiBase={API_BASE}
+            token={token}
+            user={user}
+            onRefresh={loadAll}
+            notify={notify}
+          />
+        )}
+
       </main>
 
       <footer className="footer-bar">
         <div className="footer-inner">
           <span>
-            <strong>SenÉcole CSU</strong> · Carte CMU-Élèves (2 000 FCFA) · Ville de Dakar / UDMSDK &amp; MSDD
+            <strong>SenÉcole CSU</strong> · Multi-Établissements &amp; Carte CMU-Élèves (2 000 FCFA) · Ville de Dakar / UDMSDK &amp; MSDD
           </span>
           <span>Interconnecté avec SenMutuelles · Conforme CDP Sénégal (Loi 2008-12)</span>
         </div>
       </footer>
+        </div>
+      </div>
     </div>
   );
 }

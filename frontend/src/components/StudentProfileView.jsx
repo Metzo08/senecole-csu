@@ -14,13 +14,17 @@ import {
 
 const DAYS = ['Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
 
-export default function StudentProfileView({ bootstrap, apiBase, initialCode, notify }) {
+export default function StudentProfileView({ bootstrap, apiBase, initialCode, lockedStudentCode, notify }) {
   const students = bootstrap?.students || [];
-  const [selectedCode, setSelectedCode] = useState(initialCode || students[0]?.csuCode || 'DKR-ELV-2026-0006');
+  const [selectedCode, setSelectedCode] = useState(lockedStudentCode || initialCode || students[0]?.csuCode || 'DKR-ELV-2026-0006');
   const [period, setPeriod] = useState('');
   const [profile, setProfile] = useState(null);
   const [qrUrl, setQrUrl] = useState('');
   const [subView, setSubView] = useState('bulletin');
+
+  useEffect(() => {
+    if (lockedStudentCode) setSelectedCode(lockedStudentCode);
+  }, [lockedStudentCode]);
 
   const loadProfile = useCallback(
     async (code, per) => {
@@ -184,21 +188,23 @@ export default function StudentProfileView({ bootstrap, apiBase, initialCode, no
             </h2>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
-            <select
-              className="select"
-              style={{ width: 'auto', minWidth: 260 }}
-              value={selectedCode}
-              onChange={(e) => {
-                setPeriod('');
-                setSelectedCode(e.target.value);
-              }}
-            >
-              {students.map((st) => (
-                <option key={st.csuCode} value={st.csuCode}>
-                  {st.firstName} {st.lastName} · {st.className} ({st.csuCode})
-                </option>
-              ))}
-            </select>
+            {!lockedStudentCode && (
+              <select
+                className="select"
+                style={{ width: 'auto', minWidth: 260 }}
+                value={selectedCode}
+                onChange={(e) => {
+                  setPeriod('');
+                  setSelectedCode(e.target.value);
+                }}
+              >
+                {students.map((st) => (
+                  <option key={st.csuCode} value={st.csuCode}>
+                    {st.firstName} {st.lastName} · {st.className} ({st.csuCode})
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               className="select"
               style={{ width: 'auto' }}

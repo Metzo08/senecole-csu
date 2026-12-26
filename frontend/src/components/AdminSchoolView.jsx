@@ -17,6 +17,7 @@ export default function AdminSchoolView({
   isOnline,
   queueOfflineOp,
   onRefresh,
+  lockedSchoolId,
   notify,
   onStudentCreated,
 }) {
@@ -27,12 +28,13 @@ export default function AdminSchoolView({
   const timetableSlots = bootstrap?.timetableSlots || [];
   const teacherAttendance = bootstrap?.teacherAttendance || [];
 
-  const [selectedSchoolId, setSelectedSchoolId] = useState(schools[3]?.id || schools[0]?.id || '');
+  const [selectedSchoolId, setSelectedSchoolId] = useState(lockedSchoolId || schools[0]?.id || '');
+  const effectiveSchoolId = lockedSchoolId || selectedSchoolId || schools[0]?.id || '';
   const [adminTab, setAdminTab] = useState('timetable'); // timetable | classes | teacher-att | students | medical
 
-  const schoolClasses = classes.filter((c) => c.schoolId === selectedSchoolId);
-  const schoolTeachers = teachers.filter((t) => t.schoolId === selectedSchoolId);
-  const schoolSlots = timetableSlots.filter((sl) => sl.schoolId === selectedSchoolId);
+  const schoolClasses = classes.filter((c) => c.schoolId === effectiveSchoolId);
+  const schoolTeachers = teachers.filter((t) => t.schoolId === effectiveSchoolId);
+  const schoolSlots = timetableSlots.filter((sl) => sl.schoolId === effectiveSchoolId);
 
   const [classForm, setClassForm] = useState({ name: '', level: '', series: '', room: 'Salle 10', mainTeacherId: '' });
   const [teacherForm, setTeacherForm] = useState({ fullName: '', subject: '', phone: '' });
@@ -68,7 +70,7 @@ export default function AdminSchoolView({
     facilityName: 'Hôpital Général Idrissa Pouye (Grand Yoff)',
   });
 
-  const activeSchool = schools.find((s) => s.id === selectedSchoolId) || schools[0];
+  const activeSchool = schools.find((s) => s.id === effectiveSchoolId) || schools[0];
 
   const handleCreateClass = async (e) => {
     e.preventDefault();
@@ -76,7 +78,7 @@ export default function AdminSchoolView({
       const res = await fetch(`${apiBase}/classes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...classForm, schoolId: selectedSchoolId, cycle: activeSchool?.cycle }),
+        body: JSON.stringify({ ...classForm, schoolId: effectiveSchoolId, cycle: activeSchool?.cycle }),
       });
       if (!res.ok) return notify('Erreur création de classe.');
       setClassForm({ name: '', level: '', series: '', room: 'Salle 10', mainTeacherId: '' });
@@ -93,11 +95,16 @@ export default function AdminSchoolView({
       const res = await fetch(`${apiBase}/teachers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...teacherForm, schoolId: selectedSchoolId }),
+        body: JSON.stringify({ ...teacherForm, schoolId: effectiveSchoolId }),
       });
-      if (!res.ok) return notify('Erreur ajout enseignant.');
+      const data = await res.json();
+      if (!res.ok) return notify(data.error || 'Erreur ajout enseignant.');
       setTeacherForm({ fullName: '', subject: '', phone: '' });
-      notify('Enseignant ajouté au corps professoral.');
+      notify(
+        data.credentials
+          ? `Professeur ajouté ! Accès généré : ${data.credentials.username} / ${data.credentials.password}`
+          : 'Enseignant ajouté au corps professoral.'
+      );
       onRefresh();
     } catch {
       notify('Erreur réseau.');
@@ -115,7 +122,7 @@ export default function AdminSchoolView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...slotForm,
-          schoolId: selectedSchoolId,
+          schoolId: effectiveSchoolId,
           classId: targetClassId,
           teacherId: targetTeacherId,
         }),
@@ -142,7 +149,7 @@ export default function AdminSchoolView({
   const handleRecordTeacherAttendance = async (e) => {
     e.preventDefault();
     const payload = {
-      schoolId: selectedSchoolId,
+      schoolId: effectiveSchoolId,
       teacherId: tAttForm.teacherId || schoolTeachers[0]?.id,
       classId: tAttForm.classId || schoolClasses[0]?.id || null,
       slotLabel: tAttForm.slotLabel,
@@ -182,7 +189,7 @@ export default function AdminSchoolView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...studentForm,
-          schoolId: selectedSchoolId,
+          schoolId: effectiveSchoolId,
           classId: cls?.id || null,
           className: cls?.name || 'CM2 A',
         }),
@@ -190,7 +197,10 @@ export default function AdminSchoolView({
       const data = await res.json();
       if (!res.ok) return notify(data.error || 'Erreur inscription.');
       setStudentForm({ ...studentForm, firstName: '', lastName: '', parentName: '', parentPhone: '' });
-      notify(`Élève inscrit et carte CMU-Élèves générée : ${data.student.csuCode}`);
+      const credsMsg = data.credentials
+        ? ` | Accès Élève: ${data.credentials.student.username} (${data.credentials.student.password}) · Parent: ${data.credentials.parent.username} (${data.credentials.parent.password})`
+        : '';
+      notify(`Élève inscrit (${data.student.csuCode})${credsMsg}`);
       onStudentCreated?.(data.student.csuCode);
       onRefresh();
     } catch {
@@ -225,18 +235,20 @@ export default function AdminSchoolView({
               Classes, Emplois du temps, Professeurs &amp; Pont CSU
             </h2>
           </div>
-          <select
-            className="select"
-            style={{ width: 'auto', minWidth: 300 }}
-            value={selectedSchoolId}
-            onChange={(e) => setSelectedSchoolId(e.target.value)}
-          >
-            {schools.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.cycle})
-              </option>
-            ))}
-          </select>
+          {!lockedSchoolId && (
+            <select
+              className="select"
+              style={{ width: 'auto', minWidth: 300 }}
+              value={effectiveSchoolId}
+              onChange={(e) => setSelectedSchoolId(e.target.value)}
+            >
+              {schools.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.cycle})
+                </option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 16 }}>

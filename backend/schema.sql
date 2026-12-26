@@ -143,3 +143,20 @@ CREATE INDEX IF NOT EXISTS idx_timetable_teacher ON timetable_slots(teacher_id);
 CREATE INDEX IF NOT EXISTS idx_grades_student_period ON grades(student_csu_code, period);
 CREATE INDEX IF NOT EXISTS idx_attendance_student ON attendance_logs(student_csu_code);
 CREATE INDEX IF NOT EXISTS idx_teacher_attendance_school ON teacher_attendance(school_id, event_date);
+
+CREATE TABLE IF NOT EXISTS user_accounts (
+  id VARCHAR(64) PRIMARY KEY,
+  username VARCHAR(80) UNIQUE NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  initial_password VARCHAR(60), -- Pour remise initiale imprimée à l'élève/parent/prof
+  role VARCHAR(24) NOT NULL, -- SUPER_ADMIN, SCHOOL_ADMIN, TEACHER, STUDENT, PARENT
+  full_name VARCHAR(120) NOT NULL,
+  school_id VARCHAR(64) REFERENCES schools(id) ON DELETE CASCADE,
+  teacher_id VARCHAR(64) REFERENCES teachers(id) ON DELETE CASCADE,
+  student_csu_code VARCHAR(40) REFERENCES students(csu_code) ON DELETE CASCADE,
+  active BOOLEAN DEFAULT TRUE,
+  created_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_users_school ON user_accounts(school_id);
+CREATE INDEX IF NOT EXISTS idx_users_role ON user_accounts(role);
