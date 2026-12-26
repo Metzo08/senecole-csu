@@ -18,6 +18,11 @@ import {
   Clock,
 } from 'lucide-react';
 
+const API_BASE =
+  typeof window !== 'undefined' && window.location.pathname.startsWith('/senecole')
+    ? '/senecole/api'
+    : '/api';
+
 export default function App() {
   const [tab, setTab] = useState('dual-qr');
   const [bootstrap, setBootstrap] = useState(null);
@@ -70,8 +75,8 @@ export default function App() {
     setLoading(true);
     try {
       const [bRes, vRes] = await Promise.all([
-        fetch('/api/bootstrap'),
-        fetch('/api/ville-dakar/dashboard'),
+        fetch(`${API_BASE}/bootstrap`),
+        fetch(`${API_BASE}/ville-dakar/dashboard`),
       ]);
       if (bRes.ok) {
         const b = await bRes.json();
@@ -91,7 +96,7 @@ export default function App() {
     const clean = String(targetCode || '').trim().toUpperCase();
     if (!clean) return;
     try {
-      const res = await fetch(`/api/qr/${encodeURIComponent(clean)}`);
+      const res = await fetch(`${API_BASE}/qr/${encodeURIComponent(clean)}`);
       const data = await res.json();
       if (!res.ok) {
         notify(data.error || 'Carte introuvable.');
@@ -113,7 +118,7 @@ export default function App() {
 
   const handleScanAttendance = async (eventType) => {
     try {
-      const res = await fetch('/api/attendance/scan', {
+      const res = await fetch(`${API_BASE}/attendance/scan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ csuCode: scanCode, eventType }),
@@ -132,7 +137,7 @@ export default function App() {
   const handleCreateStudent = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/students', {
+      const res = await fetch(`${API_BASE}/students`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(studentForm),
@@ -160,7 +165,7 @@ export default function App() {
   const handleAddGrade = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/grades', {
+      const res = await fetch(`${API_BASE}/grades`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(gradeForm),
@@ -177,7 +182,7 @@ export default function App() {
   const handleMedicalExcuse = async (e) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/medical-excuse', {
+      const res = await fetch(`${API_BASE}/medical-excuse`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(medForm),
@@ -208,7 +213,7 @@ export default function App() {
         : `Bonjour ${student.parentName}. Votre enfant ${student.firstName} ${student.lastName} en classe de ${student.className} a une moyenne de ${avg} sur 20. Dernier pointage : ${lastAtt?.eventType || 'Présent'}. Sa carte sanitaire CMU-Élèves est active sur SenMutuelles.`;
 
     try {
-      const res = await fetch('/api/tts', {
+      const res = await fetch(`${API_BASE}/tts`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text, lang }),
