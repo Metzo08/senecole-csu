@@ -27,8 +27,10 @@ import {
   LogOut,
   Menu,
   X,
+  LayoutDashboard,
 } from 'lucide-react';
 import LoginPortal from './components/LoginPortal';
+import RoleHomeDashboard from './components/RoleHomeDashboard';
 import StudentProfileView from './components/StudentProfileView';
 import TeacherSpaceView from './components/TeacherSpaceView';
 import AdminSchoolView from './components/AdminSchoolView';
@@ -48,12 +50,8 @@ const ROLE_TITLES = {
   PARENT: 'Parent d’élève',
 };
 
-function defaultTabForRole(role) {
-  if (role === 'TEACHER') return 'teacher';
-  if (role === 'STUDENT') return 'profile';
-  if (role === 'PARENT') return 'parent';
-  if (role === 'SCHOOL_ADMIN') return 'admin';
-  return 'ville';
+function defaultTabForRole(_role) {
+  return 'home';
 }
 
 function formatEventLabel(type) {
@@ -444,6 +442,7 @@ export default function App() {
     {
       group: 'Espace Principal',
       items: [
+        { id: 'home', label: 'Tableau de bord', icon: LayoutDashboard },
         ...(user.role === 'SUPER_ADMIN' ? [{ id: 'ville', label: 'Ville de Dakar', icon: Building2 }] : []),
         ...(user.role === 'SUPER_ADMIN' || user.role === 'SCHOOL_ADMIN'
           ? [
@@ -469,8 +468,9 @@ export default function App() {
     },
   ].filter((g) => g.items.length > 0);
 
-  const activeNavLabel =
-    navGroups.flatMap((g) => g.items).find((i) => i.id === tab)?.label || 'SenÉcole CSU';
+  const flatNavItems = navGroups.flatMap((g) => g.items);
+  const mobileBottomItems = flatNavItems.slice(0, 4);
+  const activeNavLabel = flatNavItems.find((i) => i.id === tab)?.label || 'SenÉcole CSU';
 
   return (
     <div className="app-shell">
@@ -478,30 +478,30 @@ export default function App() {
       <div className={`sidebar-backdrop ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} />
 
       <div className="workspace-layout">
-        {/* MENU LATÉRAL ÉDITORIAL */}
+        {/* MENU LATÉRAL CLAIR & AÉRÉ (TODDLE / ALMA STANDARD) */}
         <aside className={`sidebar ${sidebarOpen ? 'open' : ''}`} aria-label="Menu latéral">
           <div>
             <div className="sidebar-brand">
               <div className="sidebar-brand-row">
                 <div className="sidebar-logo">SE</div>
                 <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontSize: '0.98rem', fontWeight: 800, color: '#fff', lineHeight: 1.2 }}>SenÉcole CSU</div>
-                  <div style={{ fontSize: '0.7rem', color: '#94A3B8', marginTop: 2 }}>Vie Scolaire · CMU-Élèves</div>
+                  <div style={{ fontSize: '0.98rem', fontWeight: 800, color: 'var(--ink)', lineHeight: 1.2 }}>SenÉcole CSU</div>
+                  <div style={{ fontSize: '0.71rem', color: 'var(--ink-muted)', marginTop: 2 }}>Vie Scolaire · CMU-Élèves</div>
                 </div>
                 <button
                   type="button"
                   className="mobile-menu-btn"
-                  style={{ background: 'transparent', borderColor: 'rgba(255,255,255,0.2)', color: '#fff', padding: '0.3rem' }}
+                  style={{ padding: '0.32rem' }}
                   onClick={() => setSidebarOpen(false)}
                 >
                   <X size={16} />
                 </button>
               </div>
               <div className="sidebar-school-pill">
-                <div style={{ fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div style={{ fontWeight: 700, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {user.schoolName}
                 </div>
-                <div style={{ color: '#A7F3D0', fontSize: '0.68rem', fontWeight: 700, marginTop: 2 }}>
+                <div style={{ color: 'var(--emerald)', fontSize: '0.69rem', fontWeight: 700, marginTop: 2 }}>
                   {ROLE_TITLES[user.role] || user.role}
                 </div>
               </div>
@@ -523,7 +523,7 @@ export default function App() {
                         }}
                         className={`side-item ${tab === item.id ? 'active' : ''}`}
                       >
-                        <Icon size={16} /> {item.label}
+                        <Icon size={17} /> {item.label}
                       </button>
                     );
                   })}
@@ -536,10 +536,10 @@ export default function App() {
             <div className="sidebar-user">
               <div className="sidebar-avatar">{userInitials}</div>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                <div style={{ fontSize: '0.81rem', fontWeight: 700, color: 'var(--ink)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                   {user.fullName}
                 </div>
-                <div className="mono" style={{ fontSize: '0.69rem', color: '#94A3B8' }}>
+                <div className="mono" style={{ fontSize: '0.7rem', color: 'var(--ink-muted)' }}>
                   {user.username}
                 </div>
               </div>
@@ -547,8 +547,8 @@ export default function App() {
             <button
               type="button"
               onClick={handleLogout}
-              className="btn"
-              style={{ width: '100%', background: 'rgba(255,255,255,0.08)', color: '#F8FAFC', borderColor: 'rgba(255,255,255,0.12)', fontSize: '0.78rem', padding: '0.5rem 0.75rem' }}
+              className="btn btn-outline"
+              style={{ width: '100%', fontSize: '0.79rem', padding: '0.52rem 0.75rem' }}
             >
               <LogOut size={14} /> Déconnexion
             </button>
@@ -609,6 +609,16 @@ export default function App() {
             <RefreshCw size={20} style={{ verticalAlign: 'middle', marginRight: '0.5rem' }} />
             Chargement de SenÉcole CSU...
           </div>
+        )}
+
+        {/* ==================== ONGLET 0 : TABLEAU DE BORD PERSONNALISÉ ==================== */}
+        {tab === 'home' && (
+          <RoleHomeDashboard
+            user={user}
+            bootstrap={bootstrap}
+            villeData={villeData}
+            onNavigate={(nextTab) => setTab(nextTab)}
+          />
         )}
 
         {/* ==================== ONGLET 1 : CARTE & DOUBLE PORTE QR ==================== */}
@@ -1373,6 +1383,24 @@ export default function App() {
       </footer>
         </div>
       </div>
+
+      {/* BARRE DE NAVIGATION BASSE MOBILE (THUMB-DRIVEN UX) */}
+      <nav className="mobile-bottom-nav" aria-label="Navigation mobile rapide">
+        {mobileBottomItems.map((item) => {
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className={`mobile-bottom-btn ${tab === item.id ? 'active' : ''}`}
+              onClick={() => setTab(item.id)}
+            >
+              <Icon size={18} />
+              <span>{item.label.split(' ')[0]}</span>
+            </button>
+          );
+        })}
+      </nav>
     </div>
   );
 }
