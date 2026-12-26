@@ -56,6 +56,25 @@ function defaultTabForRole(role) {
   return 'ville';
 }
 
+function formatEventLabel(type) {
+  const map = {
+    ENTREE: 'Entrée portail',
+    SORTIE: 'Sortie portail',
+    PRESENT: 'Présent',
+    RETARD: 'Retard',
+    ABSENT: 'Absent',
+    ABSENCE: 'Absent',
+    ABSENCE_JUSTIFIEE_CSU: 'Justifiée CSU',
+  };
+  return map[type] || type;
+}
+
+function formatEvalLabel(type) {
+  if (type === 'DEVOIR_1') return 'Devoir 1';
+  if (type === 'DEVOIR_2') return 'Devoir 2';
+  return 'Composition';
+}
+
 const API_BASE =
   typeof window !== 'undefined' && window.location.pathname.startsWith('/senecole')
     ? '/senecole/api'
@@ -529,9 +548,9 @@ export default function App() {
               type="button"
               onClick={handleLogout}
               className="btn"
-              style={{ width: '100%', background: 'rgba(255,255,255,0.08)', color: '#F8FAFC', borderColor: 'rgba(255,255,255,0.12)', fontSize: '0.78rem' }}
+              style={{ width: '100%', background: 'rgba(255,255,255,0.08)', color: '#F8FAFC', borderColor: 'rgba(255,255,255,0.12)', fontSize: '0.78rem', padding: '0.5rem 0.75rem' }}
             >
-              <LogOut size={14} /> Changer de compte / Déconnexion
+              <LogOut size={14} /> Déconnexion
             </button>
           </div>
         </aside>
@@ -858,17 +877,44 @@ export default function App() {
                   </select>
                 </div>
 
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.55rem' }}>
+                <div className="action-grid-2">
                   <button type="button" className="btn btn-emerald" onClick={() => handleScanAttendance('ENTREE')}>
                     <CheckCircle2 size={15} /> Pointer entrée
                   </button>
                   <button type="button" className="btn btn-cobalt" onClick={() => handleScanAttendance('SORTIE')}>
                     <Clock size={15} /> Pointer sortie
                   </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ background: '#D97706', color: '#fff' }}
+                    onClick={() => handleScanAttendance('RETARD')}
+                  >
+                    <Clock size={15} /> Signaler retard
+                  </button>
                   <button type="button" className="btn btn-crimson" onClick={() => handleScanAttendance('ABSENCE')}>
                     <AlertTriangle size={15} /> Signaler absence
                   </button>
                 </div>
+
+                {(() => {
+                  const st = students.find((s) => s.csuCode === scanCode);
+                  if (!st) return null;
+                  const sch = schools.find((x) => x.id === st.schoolId);
+                  return (
+                    <div className="info-box" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <div>
+                        <div style={{ fontWeight: 800, fontSize: '0.9rem' }}>
+                          {st.firstName} {st.lastName} · {st.className}
+                        </div>
+                        <div style={{ fontSize: '0.77rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                          {sch?.name} · Parent : {st.parentName} ({st.parentPhone})
+                        </div>
+                      </div>
+                      <span className="pill-badge pill-green">CSU {st.csuStatus}</span>
+                    </div>
+                  );
+                })()}
 
                 {lastAlert && (
                   <div style={{ background: 'var(--emerald-tint)', border: '1px solid #a7f3d0', borderRadius: '12px', padding: '1rem' }}>
@@ -884,38 +930,58 @@ export default function App() {
               </div>
 
               <div className="card">
-                <h3 style={{ margin: '0 0 0.85rem', fontSize: '1rem' }}>Journal des pointages &amp; pont CSU</h3>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.85rem' }}>
+                  <h3 style={{ margin: 0, fontSize: '1rem' }}>Journal des pointages &amp; pont CSU</h3>
+                  <span style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', fontWeight: 600 }}>
+                    {(bootstrap?.attendanceLogs || []).length} enregistrements
+                  </span>
+                </div>
                 <div className="table-wrap">
                   <table>
                     <thead>
                       <tr>
-                        <th>Carte</th>
-                        <th>Événement</th>
-                        <th>Détail</th>
+                        <th>Élève &amp; Carte</th>
+                        <th>Statut</th>
+                        <th>Détail &amp; Heure</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {(bootstrap?.attendanceLogs || []).slice(0, 12).map((log) => (
-                        <tr key={log.id}>
-                          <td className="mono" style={{ fontWeight: 700, fontSize: '0.78rem' }}>{log.studentCsuCode}</td>
-                          <td>
-                            <span
-                              className={`pill ${
-                                log.eventType === 'ENTREE'
-                                  ? 'pill-emerald'
-                                  : log.eventType === 'ABSENCE_JUSTIFIEE_CSU'
-                                    ? 'pill-cobalt'
-                                    : log.eventType === 'ABSENCE'
-                                      ? 'pill-crimson'
-                                      : 'pill-ochre'
-                              }`}
-                            >
-                              {log.eventType}
-                            </span>
-                          </td>
-                          <td style={{ fontSize: '0.78rem', color: 'var(--ink-soft)' }}>{log.note}</td>
-                        </tr>
-                      ))}
+                      {(bootstrap?.attendanceLogs || []).slice(0, 12).map((log) => {
+                        const st = students.find((s) => s.csuCode === log.studentCsuCode);
+                        const pillCls =
+                          log.eventType === 'ENTREE' || log.eventType === 'PRESENT' || log.eventType === 'SORTIE'
+                            ? 'pill-green'
+                            : log.eventType === 'ABSENCE_JUSTIFIEE_CSU'
+                              ? 'pill-blue'
+                              : log.eventType === 'RETARD'
+                                ? 'pill-amber'
+                                : 'pill-red';
+                        return (
+                          <tr key={log.id}>
+                            <td className="nowrap">
+                              <div className="mono" style={{ fontWeight: 700, fontSize: '0.77rem', color: 'var(--ink)' }}>
+                                {log.studentCsuCode}
+                              </div>
+                              {st && (
+                                <div style={{ fontSize: '0.74rem', color: 'var(--ink-muted)', marginTop: 1 }}>
+                                  {st.firstName} {st.lastName} · {st.className}
+                                </div>
+                              )}
+                            </td>
+                            <td className="nowrap">
+                              <span className={`pill-badge ${pillCls}`}>
+                                {formatEventLabel(log.eventType)}
+                              </span>
+                            </td>
+                            <td style={{ fontSize: '0.8rem', color: 'var(--ink-soft)', lineHeight: 1.4 }}>
+                              <div>{log.note}</div>
+                              <div style={{ fontSize: '0.71rem', color: 'var(--ink-muted)', marginTop: 2 }}>
+                                {new Date(log.eventTime).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · {log.scannedBy}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
@@ -1049,17 +1115,57 @@ export default function App() {
                   Chaque parent peut écouter les notes, présences et le statut de la carte sanitaire de son enfant en wolof de Dakar en un clic.
                 </p>
               </div>
-              <select className="select" style={{ width: 'auto', minWidth: '250px' }} value={parentCode} onChange={(e) => setParentCode(e.target.value)}>
-                {students.map((s) => (
-                  <option key={s.csuCode} value={s.csuCode}>
-                    {s.firstName} {s.lastName} · Parent : {s.parentName}
-                  </option>
-                ))}
-              </select>
+              {user.role !== 'PARENT' && (
+                <select className="select" style={{ width: 'auto', minWidth: '250px' }} value={parentCode} onChange={(e) => setParentCode(e.target.value)}>
+                  {students.map((s) => (
+                    <option key={s.csuCode} value={s.csuCode}>
+                      {s.firstName} {s.lastName} · Parent : {s.parentName}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
 
+            {(() => {
+              const pGrades = (bootstrap?.grades || []).filter((g) => g.studentCsuCode === selectedParentStudent.csuCode);
+              const pSchool = schools.find((s) => s.id === selectedParentStudent.schoolId);
+              const pAtt = (bootstrap?.attendanceLogs || []).find((a) => a.studentCsuCode === selectedParentStudent.csuCode);
+              const totC = pGrades.reduce((s, g) => s + Number(g.coefficient || 1), 0);
+              const totP = pGrades.reduce((s, g) => s + Number(g.score || 0) * Number(g.coefficient || 1), 0);
+              const pAvg = totC > 0 ? (totP / totC).toFixed(2) : null;
+              return (
+                <div className="kpi-grid" style={{ marginBottom: '1rem' }}>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Élève suivi</div>
+                    <div className="kpi-value" style={{ fontSize: '1.15rem' }}>
+                      {selectedParentStudent.firstName} {selectedParentStudent.lastName}
+                    </div>
+                    <div className="kpi-sub">
+                      {selectedParentStudent.className} · {pSchool?.name}
+                    </div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Moyenne pondérée</div>
+                    <div className="kpi-value" style={{ color: 'var(--emerald)' }}>
+                      {pAvg ? `${pAvg} / 20` : 'En cours'}
+                    </div>
+                    <div className="kpi-sub">{pGrades.length} évaluation(s) enregistrée(s)</div>
+                  </div>
+                  <div className="kpi-card">
+                    <div className="kpi-label">Santé &amp; Dernier pointage</div>
+                    <div className="kpi-value" style={{ fontSize: '1.15rem', color: 'var(--cobalt)' }}>
+                      CMU {selectedParentStudent.csuStatus}
+                    </div>
+                    <div className="kpi-sub">
+                      {pAtt ? `${formatEventLabel(pAtt.eventType)} · ${new Date(pAtt.eventTime).toLocaleDateString('fr-FR')}` : 'Assiduité régulière'}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1.1rem' }}>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem' }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.65rem', alignItems: 'center' }}>
                 <button
                   type="button"
                   disabled={speaking}
@@ -1076,6 +1182,17 @@ export default function App() {
                 >
                   <Volume2 size={16} /> Écouter le bilan en Français
                 </button>
+                <button
+                  type="button"
+                  className="btn btn-cobalt"
+                  style={{ marginLeft: 'auto' }}
+                  onClick={() => {
+                    setCodeInput(selectedParentStudent.csuCode);
+                    setTab('profile');
+                  }}
+                >
+                  <Award size={15} /> Voir le bulletin complet &amp; emploi du temps
+                </button>
               </div>
 
               <div className="table-wrap">
@@ -1083,8 +1200,10 @@ export default function App() {
                   <thead>
                     <tr>
                       <th>Matière</th>
+                      <th>Évaluation</th>
+                      <th>Coeff.</th>
                       <th>Note</th>
-                      <th>Trimestre</th>
+                      <th>Période</th>
                       <th>Appréciation</th>
                     </tr>
                   </thead>
@@ -1093,11 +1212,15 @@ export default function App() {
                       .filter((g) => g.studentCsuCode === selectedParentStudent.csuCode)
                       .map((g) => (
                         <tr key={g.id}>
-                          <td style={{ fontWeight: 600 }}>{g.subject}</td>
-                          <td className="num" style={{ fontWeight: 800, color: 'var(--emerald)' }}>
+                          <td style={{ fontWeight: 700 }}>{g.subject}</td>
+                          <td className="nowrap">
+                            <span className="pill-badge pill-blue">{formatEvalLabel(g.evalType)}</span>
+                          </td>
+                          <td className="num">{g.coefficient || 1}</td>
+                          <td className="num nowrap" style={{ fontWeight: 800, color: 'var(--emerald)' }}>
                             {g.score} / {g.maxScore}
                           </td>
-                          <td>{g.trimester}</td>
+                          <td className="nowrap">{g.period || g.trimester}</td>
                           <td style={{ color: 'var(--ink-soft)' }}>{g.comment}</td>
                         </tr>
                       ))}
