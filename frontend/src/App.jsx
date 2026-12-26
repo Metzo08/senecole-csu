@@ -18,7 +18,19 @@ import {
   Clock,
   ArrowUpRight,
   Lock,
+  BookOpen,
+  Users,
+  WifiOff,
+  CloudUpload,
+  Award,
 } from 'lucide-react';
+import StudentProfileView from './components/StudentProfileView';
+import TeacherSpaceView from './components/TeacherSpaceView';
+import AdminSchoolView from './components/AdminSchoolView';
+
+const CACHE_BOOTSTRAP_KEY = 'senecole_v2_bootstrap';
+const CACHE_VILLE_KEY = 'senecole_v2_ville';
+const OFFLINE_QUEUE_KEY = 'senecole_v2_offline_queue';
 
 const API_BASE =
   typeof window !== 'undefined' && window.location.pathname.startsWith('/senecole')
@@ -64,10 +76,31 @@ export default function App() {
   const [parentCode, setParentCode] = useState('DKR-ELV-2026-0001');
   const [speaking, setSpeaking] = useState(false);
 
+  // Mode Hors-Ligne (PWA Offline-First + File d'attente de synchronisation)
+  const [isOnline, setIsOnline] = useState(typeof navigator !== 'undefined' ? navigator.onLine : true);
+  const [offlineQueue, setOfflineQueue] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [syncing, setSyncing] = useState(false);
+
   const notify = (msg) => {
     setToast(msg);
     setTimeout(() => setToast((prev) => (prev === msg ? '' : prev)), 4500);
   };
+
+  const queueOfflineOp = useCallback((type, payload) => {
+    setOfflineQueue((prev) => {
+      const next = [...prev, { id: `op-${Date.now()}`, type, payload, queuedAt: new Date().toISOString() }];
+      try {
+        localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  }, []);
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -76,14 +109,74 @@ export default function App() {
         fetch(`${API_BASE}/bootstrap`),
         fetch(`${API_BASE}/ville-dakar/dashboard`),
       ]);
-      if (bRes.ok) setBootstrap(await bRes.json());
-      if (vRes.ok) setVilleData(await vRes.json());
+      if (bRes.ok) {
+        const bJson = await bRes.json();
+        setBootstrap(bJson);
+        try {
+          localStorage.setItem(CACHE_BOOTSTRAP_KEY, JSON.stringify(bJson));
+        } catch {}
+      }
+      if (vRes.ok) {
+        const vJson = await vRes.json();
+        setVilleData(vJson);
+        try {
+          localStorage.setItem(CACHE_VILLE_KEY, JSON.stringify(vJson));
+        } catch {}
+      }
     } catch {
-      notify('Serveur backend momentanément indisponible.');
+      // Fallback hors-ligne automatique depuis le cache local
+      try {
+        const cachedB = localStorage.getItem(CACHE_BOOTSTRAP_KEY);
+        const cachedV = localStorage.getItem(CACHE_VILLE_KEY);
+        if (cachedB) setBootstrap(JSON.parse(cachedB));
+        if (cachedV) setVilleData(JSON.parse(cachedV));
+        notify('Mode hors-ligne actif : données chargées depuis la mémoire locale.');
+      } catch {
+        notify('Serveur backend momentanément indisponible.');
+      }
     } finally {
       setLoading(false);
     }
   }, []);
+
+  const syncOfflineQueue = useCallback(async () => {
+    if (offlineQueue.length === 0 || syncing) return;
+    setSyncing(true);
+    try {
+      const res = await fetch(`${API_BASE}/sync/offline-batch`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ operations: offlineQueue }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setOfflineQueue([]);
+        try {
+          localStorage.removeItem(OFFLINE_QUEUE_KEY);
+        } catch {}
+        notify(`Synchronisation réussie : ${data.applied} opération(s) hors-ligne envoyée(s) au serveur.`);
+        await loadAll();
+      }
+    } catch {
+      notify('Toujours hors-ligne : vos données restent protégées en mémoire locale.');
+    } finally {
+      setSyncing(false);
+    }
+  }, [offlineQueue, syncing, loadAll]);
+
+  useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      syncOfflineQueue();
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [syncOfflineQueue]);
 
   const loadQrBundle = useCallback(async (targetCode) => {
     const clean = String(targetCode || '').trim().toUpperCase();
@@ -275,8 +368,10 @@ export default function App() {
           <nav className="nav-tabs" aria-label="Navigation principale">
             {[
               { id: 'dual-qr', label: 'Carte & Double QR', icon: QrCode },
+              { id: 'profile', label: 'Profil & Bulletin', icon: Award },
+              { id: 'teacher', label: 'Espace Prof', icon: BookOpen },
+              { id: 'admin', label: 'Administration', icon: Users },
               { id: 'attendance', label: 'Pointage portail', icon: Clock },
-              { id: 'schools', label: 'Écoles & Pont CSU', icon: GraduationCap },
               { id: 'parent', label: 'Parent (Wolof/FR)', icon: Volume2 },
               { id: 'ville', label: 'Ville de Dakar', icon: Building2 },
             ].map((item) => {
@@ -297,6 +392,22 @@ export default function App() {
       </header>
 
       <main className="main-wrap">
+        {(!isOnline || offlineQueue.length > 0) && (
+          <div className="offline-banner">
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <WifiOff size={16} />
+              {!isOnline
+                ? 'Mode hors-ligne actif : l’appel en classe et la saisie de notes restent utilisables.'
+                : `${offlineQueue.length} opération(s) hors-ligne prête(s) à être synchronisée(s).`}
+            </span>
+            {offlineQueue.length > 0 && (
+              <button type="button" className="btn btn-ink" onClick={syncOfflineQueue} disabled={syncing}>
+                <CloudUpload size={15} /> {syncing ? 'Synchronisation...' : `Synchroniser (${offlineQueue.length})`}
+              </button>
+            )}
+          </div>
+        )}
+
         {toast && (
           <div className="toast-bar">
             <span>{toast}</span>
@@ -450,6 +561,16 @@ export default function App() {
                     <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
                       <button type="button" className="btn btn-outline" onClick={printDualCard}>
                         <Printer size={15} /> Imprimer Recto / Verso
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-cobalt"
+                        onClick={() => {
+                          setCodeInput(bundle.student.csuCode);
+                          setTab('profile');
+                        }}
+                      >
+                        <Award size={15} /> Profil &amp; Bulletin
                       </button>
                       <a
                         href={bundle.dualQr.sanitaryUrl}
@@ -899,6 +1020,46 @@ export default function App() {
             </div>
           </div>
         )}
+        {/* ==================== ONGLET V2 : PROFIL ÉLÈVE & BULLETIN ==================== */}
+        {tab === 'profile' && (
+          <StudentProfileView
+            bootstrap={bootstrap}
+            apiBase={API_BASE}
+            initialCode={codeInput}
+            notify={notify}
+          />
+        )}
+
+        {/* ==================== ONGLET V2 : ESPACE PROFESSEUR MOBILE ==================== */}
+        {tab === 'teacher' && (
+          <TeacherSpaceView
+            bootstrap={bootstrap}
+            apiBase={API_BASE}
+            isOnline={isOnline}
+            queueOfflineOp={queueOfflineOp}
+            onRefresh={loadAll}
+            notify={notify}
+          />
+        )}
+
+        {/* ==================== ONGLET V2 : ADMINISTRATION & VIE SCOLAIRE ==================== */}
+        {tab === 'admin' && (
+          <AdminSchoolView
+            bootstrap={bootstrap}
+            apiBase={API_BASE}
+            isOnline={isOnline}
+            queueOfflineOp={queueOfflineOp}
+            onRefresh={loadAll}
+            notify={notify}
+            onStudentCreated={(newCode) => {
+              setCodeInput(newCode);
+              setScanCode(newCode);
+              setParentCode(newCode);
+              loadQrBundle(newCode);
+            }}
+          />
+        )}
+
       </main>
 
       <footer className="footer-bar">

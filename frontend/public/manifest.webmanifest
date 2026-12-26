@@ -1,0 +1,10 @@
+{
+  "name": "SenÉcole CSU — Vie Scolaire & Carte CMU-Élèves",
+  "short_name": "SenÉcole CSU",
+  "description": "Gestion scolaire Élémentaire, Collège, Lycée & Daara interconnectée à la carte CMU-Élèves (mode hors-ligne inclus).",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#FAF9F6",
+  "theme_color": "#0D1B2A",
+  "lang": "fr-SN"
+}
